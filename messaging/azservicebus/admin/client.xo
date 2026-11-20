@@ -43,7 +43,7 @@ enum Auth[fx: Effects] {
 }
 
 /// The token for `uri`, as Go's sbauth.TokenProvider.GetToken.
-fn token_for[fx: Effects](auth: Auth[fx], clock: Clock, uri: Str) -> Str ! policy.SendErr uses (net.dial, clock, rand, fx) {
+fn token_for[fx: Effects](auth: Auth[fx], clock: Clock[clock], uri: Str) -> Str ! policy.SendErr uses (net.dial, clock, rand, fx) {
   match auth {
     Auth.Key(name: n, key: k) => Ok(azservicebus.sign_sas(n, k, uri, clock.now().unix() + 7200))
     Auth.Signature(sig) => Ok(sig.reveal())
@@ -58,7 +58,7 @@ fn token_for[fx: Effects](auth: Auth[fx], clock: Clock, uri: Str) -> Str ! polic
 /// (Go's perRetryAuthPolicy).
 struct AuthPolicy[fx: Effects] {
   auth: Auth[fx]
-  clock: Clock
+  clock: Clock[clock]
 }
 
 fn (p: AuthPolicy[fx]) send(req: policy.Request, next: policy.Next[fx]) -> http.Response ! policy.SendErr uses (net.dial, clock, rand, fx) {
@@ -70,24 +70,25 @@ pub struct Client[fx: Effects] {
   /// `https://<namespace>/`.
   pub host: Str
   auth: Auth[fx]
-  clock: Clock
+  clock: Clock[clock]
   pipeline: runtime.Pipeline[fx]
 }
 
-fn new_with[fx: Effects](net: Net, clock: Clock, rand: Rand, namespace: Str, auth: Auth[fx], opts: ClientOptions[fx]) -> Client[fx] {
-  let pl = runtime.new_pipeline("azsbadmin", VERSION, net, clock, rand, runtime.PipelineOptions{per_retry: [AuthPolicy{auth: auth, clock: clock}]}, opts.client)
+fn new_with[fx: Effects](net: Net, clock: Clock[clock], rand: Rand[rand], namespace: Str, auth: Auth[fx], opts: ClientOptions[fx]) -> Client[fx] {
+  let per_retry: List[policy.Policy[fx]] = [AuthPolicy{auth: auth, clock: clock}]
+  let pl = runtime.new_pipeline("azsbadmin", VERSION, net, clock, rand, runtime.PipelineOptions{per_retry: per_retry}, opts.client)
   Client{host: "https://${namespace}/", auth: auth, clock: clock, pipeline: pl}
 }
 
 /// A client for the namespace (`<name>.servicebus.windows.net`) with an
 /// Entra ID credential (admin.NewClient).
-pub fn new_client[fx: Effects](net: Net, clock: Clock, rand: Rand, fully_qualified_namespace: Str, credential: azcore.TokenCredential[fx], options: ClientOptions[fx] = ClientOptions{}) -> Client[fx] {
+pub fn new_client[fx: Effects](net: Net, clock: Clock[clock], rand: Rand[rand], fully_qualified_namespace: Str, credential: azcore.TokenCredential[fx], options: ClientOptions[fx] = ClientOptions{}) -> Client[fx] {
   new_with(net, clock, rand, fully_qualified_namespace, Auth.Credential(credential), options)
 }
 
 /// A client from a connection string with a key or a signature
 /// (admin.NewClientFromConnectionString).
-pub fn new_client_from_connection_string[fx: Effects](net: Net, clock: Clock, rand: Rand, connection_string: Str, options: ClientOptions[fx] = ClientOptions{}) -> Client[fx] ! Str {
+pub fn new_client_from_connection_string[fx: Effects](net: Net, clock: Clock[clock], rand: Rand[rand], connection_string: Str, options: ClientOptions[fx] = ClientOptions{}) -> Client[fx] ! Str {
   let p = azservicebus.parse_connection_string(connection_string)?
   let auth = match (p.shared_access_signature, p.shared_access_key_name, p.shared_access_key) {
     (Some(sig), _, _) => Auth.Signature(sig)

@@ -93,7 +93,7 @@ fn escaped_path_of(u: Str) -> Str {
 /// request has none.
 pub struct KeyCredentialPolicy {
   pub credential: KeyCredential
-  pub clock: Clock
+  pub clock: Clock[clock]
 }
 
 fn http_date(t: Time) -> Str {
@@ -142,12 +142,12 @@ pub const PRIORITY_LEVEL_LOW: Str = "Low"
 struct Core[fx: Effects] {
   endpoint: Str
   pipeline: runtime.Pipeline[fx]
-  rand: Rand
+  rand: Rand[rand]
   content_on_write: Bool
   priority_level: Str?
   throughput_bucket: Int?
   gem: Gem[fx]
-  clock: Clock
+  clock: Clock[clock]
   caches: Caches
   /// The operation span's values, carried by each request (Go's ctx).
   values: Map[Str, Str] = {}
@@ -158,23 +158,25 @@ struct Core[fx: Effects] {
 /// manager's policy per call and the Cosmos retry policy before the
 /// authorization in each try. The authorization policy (and its token
 /// cache) is the same value in both.
-fn new_core[fx: Effects](net: Net, clock: Clock, rand: Rand, endpoint: Str, auth: policy.Policy[fx], opts: ClientOptions[fx]) -> Core[fx] {
+fn new_core[fx: Effects](net: Net, clock: Clock[clock], rand: Rand[rand], endpoint: Str, auth: policy.Policy[fx], opts: ClientOptions[fx]) -> Core[fx] {
   let internal = runtime.new_pipeline("azcosmos", VERSION, net, clock, rand, runtime.PipelineOptions{per_retry: [auth], tracing_namespace: TRACING_NAMESPACE}, opts.client)
   let gem = new_gem(endpoint, internal, clock, rand, opts.preferred_regions)
   // one tracer for both: Go's internal pipeline traces with the tracer
   // of the operation's span
-  let pl = runtime.new_pipeline("azcosmos", VERSION, net, clock, rand, runtime.PipelineOptions{per_call: [GemPolicy{gem: gem}], per_retry: [CosmosRetryPolicy{gem: gem}, auth], tracing_namespace: TRACING_NAMESPACE, tracer: Some(internal.tracer)}, opts.client)
+  let per_call: List[policy.Policy[fx]] = [GemPolicy{gem: gem}]
+  let per_retry: List[policy.Policy[fx]] = [CosmosRetryPolicy{gem: gem}, auth]
+  let pl = runtime.new_pipeline("azcosmos", VERSION, net, clock, rand, runtime.PipelineOptions{per_call: per_call, per_retry: per_retry, tracing_namespace: TRACING_NAMESPACE, tracer: Some(internal.tracer)}, opts.client)
   Core{endpoint: endpoint, pipeline: pl, rand: rand, content_on_write: opts.enable_content_response_on_write, priority_level: opts.priority_level, throughput_bucket: opts.throughput_bucket, gem: gem, clock: clock, caches: new_caches()}
 }
 
 /// A client with the account's master key.
-pub fn new_client_with_key[fx: Effects](net: Net, clock: Clock, rand: Rand, endpoint: Str, cred: KeyCredential, options: ClientOptions[fx] = ClientOptions{}) -> Client[fx] {
+pub fn new_client_with_key[fx: Effects](net: Net, clock: Clock[clock], rand: Rand[rand], endpoint: Str, cred: KeyCredential, options: ClientOptions[fx] = ClientOptions{}) -> Client[fx] {
   Client{core: new_core(net, clock, rand, endpoint, KeyCredentialPolicy{credential: cred, clock: clock}, options)}
 }
 
 /// A client with Entra ID tokens for the account's scope
 /// (`https://<account host>/.default`).
-pub fn new_client[fx: Effects](net: Net, clock: Clock, rand: Rand, endpoint: Str, cred: azcore.TokenCredential[fx], options: ClientOptions[fx] = ClientOptions{}) -> Client[fx] ! Str {
+pub fn new_client[fx: Effects](net: Net, clock: Clock[clock], rand: Rand[rand], endpoint: Str, cred: azcore.TokenCredential[fx], options: ClientOptions[fx] = ClientOptions{}) -> Client[fx] ! Str {
   let u = http.parse_url(endpoint) ?? e => return Err(e.display())
   let scope = "${u.scheme}://${u.host}/.default"
   Ok(Client{core: new_core(net, clock, rand, endpoint, AadTokenPolicy{cache: runtime.token_cache(cred, [scope], clock, enable_cae: false)}, options)})
@@ -182,7 +184,7 @@ pub fn new_client[fx: Effects](net: Net, clock: Clock, rand: Rand, endpoint: Str
 
 /// A client from `AccountEndpoint=...;AccountKey=...` (keys compared
 /// without case).
-pub fn new_client_from_connection_string[fx: Effects](net: Net, clock: Clock, rand: Rand, connection_string: Str, options: ClientOptions[fx] = ClientOptions{}) -> Client[fx] ! Str {
+pub fn new_client_from_connection_string[fx: Effects](net: Net, clock: Clock[clock], rand: Rand[rand], connection_string: Str, options: ClientOptions[fx] = ClientOptions{}) -> Client[fx] ! Str {
   var endpoint = ""
   var key: KeyCredential? = None
   let parts = connection_string.trim_end_chars(";").split(";")
@@ -233,7 +235,7 @@ fn join_url(base: Str, path: Str) -> Str {
   if path == "" { "${b}/" } else { "${b}/${path}" }
 }
 
-fn cosmos_request(rand: Rand, call: Call, base: Str) -> policy.Request uses rand {
+fn cosmos_request(rand: Rand[rand], call: Call, base: Str) -> policy.Request uses rand {
   var hs = call.headers + [
     ("x-ms-version", API_VERSION),
     ("x-ms-cosmos-sdk-supportedcapabilities", "1"),

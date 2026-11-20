@@ -46,13 +46,13 @@ fn consumer[fx: Effects](ns: Namespace[fx], event_hub: Str, consumer_group: Str,
 
 /// A consumer of `event_hub` for `consumer_group` (DEFAULT_CONSUMER_GROUP
 /// for the default) with an Entra ID credential.
-pub fn new_consumer_client[fx: Effects](net: Net, clock: Clock, rand: Rand, fully_qualified_namespace: Str, event_hub: Str, consumer_group: Str, credential: azcore.TokenCredential[fx], options: ConsumerClientOptions = ConsumerClientOptions{}) -> ConsumerClient[fx] ! Str uses (rand, fx) {
+pub fn new_consumer_client[fx: Effects](net: Net, clock: Clock[clock], rand: Rand[rand], fully_qualified_namespace: Str, event_hub: Str, consumer_group: Str, credential: azcore.TokenCredential[fx], options: ConsumerClientOptions = ConsumerClientOptions{}) -> ConsumerClient[fx] ! Str uses (rand, fx) {
   Ok(consumer(namespace(net, clock, rand, fully_qualified_namespace, true, Auth.Credential(credential), options.application_id, options.timeout_ms), event_hub, consumer_group, options))
 }
 
 /// A consumer from a connection string. The event hub is the string's
 /// EntityPath, or `event_hub` when it has none (exactly one of them).
-pub fn new_consumer_client_from_connection_string(net: Net, clock: Clock, rand: Rand, connection_string: Str, event_hub: Str, consumer_group: Str, options: ConsumerClientOptions = ConsumerClientOptions{}) -> ConsumerClient[()] ! Str uses (rand) {
+pub fn new_consumer_client_from_connection_string(net: Net, clock: Clock[clock], rand: Rand[rand], connection_string: Str, event_hub: Str, consumer_group: Str, options: ConsumerClientOptions = ConsumerClientOptions{}) -> ConsumerClient[()] ! Str uses (rand) {
   let (ns, hub) = namespace_from_connection_string(net, clock, rand, connection_string, event_hub, options.application_id, options.timeout_ms)?
   Ok(consumer(ns, hub, consumer_group, options))
 }
@@ -185,7 +185,7 @@ fn (pc: PartitionClient[fx]) get() -> ReceiverLink ! EventHubsErr uses (net.dial
     desired_capabilities: [CAPABILITY_GEO_DR_REPLICATION],
     filters: [(SELECTOR_FILTER, amqp.Value.Described(descriptor: amqp.Value.ULong(v: UInt64(SELECTOR_FILTER_CODE)), value: amqp.Value.Str(v: expr)))],
   }
-  pc.link.with(fn(var slot: ReceiverLink?) -> ReceiverLink ! EventHubsErr uses net.dial, clock, rand, fx {
+  pc.link.with(fn(var slot: ReceiverLink?) -> ReceiverLink ! EventHubsErr uses net.dial, clock, rand, fx, sync {
     if let Some(x) = slot {
       if x.gen == ns.current_gen() {
         return Ok(x)
@@ -242,7 +242,7 @@ pub fn (pc: PartitionClient[fx]) receive_events(count: Int, options: ReceiveEven
   let deadline = clock.now().unix_millis() + options.timeout_ms
   // The events of the try that failed last (Go's `events`).
   let partial = Mutex[List[ReceivedEventData]].new([])
-  let result = pc.ns.retry(pc.retry_options, fn(_: Int) -> List[ReceivedEventData] ! EventHubsErr uses net.dial, clock, rand, fx {
+  let result = pc.ns.retry(pc.retry_options, fn(_: Int) -> List[ReceivedEventData] ! EventHubsErr uses net.dial, clock, rand, fx, sync {
     partial.with(fn(var p: List[ReceivedEventData]) { p = [] })
     let x = pc.get()?
     var out: List[ReceivedEventData] = []
@@ -280,7 +280,7 @@ pub fn (pc: PartitionClient[fx]) receive_events(count: Int, options: ReceiveEven
       }
     }
     Ok(out)
-  }, fn(k: RecoveryKind) uses net.dial, clock, fx { pc.recover(k) })
+  }, fn(k: RecoveryKind) uses net.dial, clock, fx, sync { pc.recover(k) })
   let events = match result {
     Ok(v) => v
     Err(e) => {
@@ -300,10 +300,10 @@ pub fn (pc: PartitionClient[fx]) receive_events(count: Int, options: ReceiveEven
 
 /// Attaches the link now, with retries (Go's PartitionClient.init).
 fn (pc: PartitionClient[fx]) init() -> () ! EventHubsErr uses (net.dial, clock, rand, fx) {
-  pc.ns.retry(pc.retry_options, fn(_: Int) -> () ! EventHubsErr uses net.dial, clock, rand, fx {
+  pc.ns.retry(pc.retry_options, fn(_: Int) -> () ! EventHubsErr uses net.dial, clock, rand, fx, sync {
     pc.get()?
     Ok(())
-  }, fn(k: RecoveryKind) uses net.dial, clock, fx { pc.recover(k) })
+  }, fn(k: RecoveryKind) uses net.dial, clock, fx, sync { pc.recover(k) })
 }
 
 /// Detaches the link.

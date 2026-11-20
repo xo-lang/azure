@@ -20,14 +20,14 @@ use github.com/xo-lang/azure/policy
 pub struct TokenCache[fx: Effects] {
   pub credential: azcore.TokenCredential[fx]
   pub scopes: List[Str]
-  pub clock: Clock
+  pub clock: Clock[clock]
   /// Ask for Continuous Access Evaluation tokens (`enable_cae`), as
   /// BearerTokenPolicy does; Cosmos DB's policy does not.
   pub enable_cae: Bool = true
   token: Mutex[azcore.AccessToken?]
 }
 
-pub fn token_cache[fx: Effects](credential: azcore.TokenCredential[fx], scopes: List[Str], clock: Clock, enable_cae: Bool = true) -> TokenCache[fx] {
+pub fn token_cache[fx: Effects](credential: azcore.TokenCredential[fx], scopes: List[Str], clock: Clock[clock], enable_cae: Bool = true) -> TokenCache[fx] {
   TokenCache{credential: credential, scopes: scopes, clock: clock, enable_cae: enable_cae, token: Mutex.new(None)}
 }
 
@@ -47,7 +47,7 @@ pub fn (c: TokenCache) get_for_claims(claims: Str) -> azcore.AccessToken ! azcor
 /// azcore's temporal.Resource.Get with the request's options: the cache
 /// holds one token whatever scopes it was fetched for.
 pub fn (c: TokenCache[fx]) get_with(opts: azcore.TokenRequestOptions) -> azcore.AccessToken ! azcore.AuthErr uses (net.dial, clock, rand, fx) {
-  c.token.with(fn(var t: azcore.AccessToken?) -> azcore.AccessToken ! azcore.AuthErr uses net.dial, clock, rand, fx {
+  c.token.with(fn(var t: azcore.AccessToken?) -> azcore.AccessToken ! azcore.AuthErr uses net.dial, clock, rand, fx, sync {
     if opts.claims == "" {
       if let Some(have) = t {
         if !azcore.needs_refresh(have, c.clock.now()) {
@@ -74,12 +74,12 @@ pub struct AuthorizationHandler[fx: Effects] {
   /// Authorizes every request; None asks for a token for the policy's
   /// scopes. On a CAE challenge it runs again, and its Authorizer adds
   /// the challenge's claims.
-  pub on_request: Option[fn(policy.Request, Authorizer[fx]) -> policy.Request ! policy.SendErr uses (net.dial, clock, rand, fx)] = None
+  pub on_request: Option[fn(policy.Request, Authorizer[fx]) -> policy.Request ! policy.SendErr uses (net.dial, clock, rand, fx, sync)] = None
   /// Answers a 401 challenge the policy cannot answer itself (anything
   /// but CAE): it parses the response's WWW-Authenticate and authorizes
   /// the request again, which is then sent once more. None returns the
   /// 401 to the caller.
-  pub on_challenge: Option[fn(policy.Request, http.Response, Authorizer[fx]) -> policy.Request ! policy.SendErr uses (net.dial, clock, rand, fx)] = None
+  pub on_challenge: Option[fn(policy.Request, http.Response, Authorizer[fx]) -> policy.Request ! policy.SendErr uses (net.dial, clock, rand, fx, sync)] = None
 }
 
 /// azcore's policy.BearerTokenOptions.
@@ -120,7 +120,7 @@ pub fn (a: Authorizer) authorize(opts: azcore.TokenRequestOptions) -> policy.Req
 pub struct BearerTokenPolicy[fx: Effects] {
   pub credential: azcore.TokenCredential[fx]
   pub scopes: List[Str]
-  pub clock: Clock
+  pub clock: Clock[clock]
   /// Send tokens over plain HTTP too (emulators and tests only).
   pub insecure_allow_http: Bool = false
   /// Extra tenants whose tokens go in `x-ms-authorization-auxiliary`.
@@ -129,12 +129,12 @@ pub struct BearerTokenPolicy[fx: Effects] {
   cache: TokenCache[fx]
 }
 
-pub fn bearer_token_policy[fx: Effects](credential: azcore.TokenCredential[fx], scopes: List[Str], clock: Clock, insecure_allow_http: Bool = false, auxiliary_tenants: List[Str] = []) -> BearerTokenPolicy[fx] {
+pub fn bearer_token_policy[fx: Effects](credential: azcore.TokenCredential[fx], scopes: List[Str], clock: Clock[clock], insecure_allow_http: Bool = false, auxiliary_tenants: List[Str] = []) -> BearerTokenPolicy[fx] {
   BearerTokenPolicy{credential: credential, scopes: scopes, clock: clock, insecure_allow_http: insecure_allow_http, auxiliary_tenants: auxiliary_tenants, cache: token_cache(credential, scopes, clock)}
 }
 
 /// azcore's NewBearerTokenPolicy with its options.
-pub fn new_bearer_token_policy[fx: Effects](credential: azcore.TokenCredential[fx], scopes: List[Str], clock: Clock, opts: BearerTokenOptions[fx] = BearerTokenOptions{}) -> BearerTokenPolicy[fx] {
+pub fn new_bearer_token_policy[fx: Effects](credential: azcore.TokenCredential[fx], scopes: List[Str], clock: Clock[clock], opts: BearerTokenOptions[fx] = BearerTokenOptions{}) -> BearerTokenPolicy[fx] {
   BearerTokenPolicy{credential: credential, scopes: scopes, clock: clock, insecure_allow_http: opts.insecure_allow_credential_with_http, authorization_handler: opts.authorization_handler, cache: token_cache(credential, scopes, clock)}
 }
 

@@ -133,20 +133,21 @@ fn configured_audience[fx: Effects](o: ClientOptions[fx]) -> Str? {
 /// authorized by Entra ID tokens for the endpoint's audience, or the
 /// cloud's own `SERVICE_NAME` entry when the options set a cloud
 /// (NewClient). An endpoint that is not a URL is an error, as Go's.
-pub fn new_client[fx: Effects](net: Net, clock: Clock, rand: Rand, endpoint: Str, cred: azcore.TokenCredential[fx], options: ClientOptions[fx] = ClientOptions{}) -> Client ! Str {
+pub fn new_client[fx: Effects](net: Net, clock: Clock[clock], rand: Rand[rand], endpoint: Str, cred: azcore.TokenCredential[fx], options: ClientOptions[fx] = ClientOptions{}) -> Client ! Str {
   http.parse_url(endpoint) ?? e => return Err(e.msg)
   let audience = configured_audience(options) ?? audience_of(endpoint)
-  Ok(client_with(net, clock, rand, endpoint, runtime.new_bearer_token_policy(cred, ["${audience}/.default"], clock), options))
+  let auth: policy.Policy[fx] = runtime.new_bearer_token_policy(cred, ["${audience}/.default"], clock)
+  Ok(client_with(net, clock, rand, endpoint, auth, options))
 }
 
 /// A client signing each request with the connection string's HMAC key
 /// (`Endpoint=...;Id=...;Secret=...`; NewClientFromConnectionString).
-pub fn new_client_from_connection_string[fx: Effects](net: Net, clock: Clock, rand: Rand, connection_string: Str, options: ClientOptions[fx] = ClientOptions{}) -> Client ! Str {
+pub fn new_client_from_connection_string[fx: Effects](net: Net, clock: Clock[clock], rand: Rand[rand], connection_string: Str, options: ClientOptions[fx] = ClientOptions{}) -> Client ! Str {
   let cs = parse_connection_string(connection_string)?
   Ok(client_with(net, clock, rand, cs.endpoint, HmacPolicy{credential: cs.credential, secret: cs.secret, clock: clock}, options))
 }
 
-fn client_with[fx: Effects](net: Net, clock: Clock, rand: Rand, endpoint: Str, auth: policy.Policy[fx], options: ClientOptions[fx]) -> Client {
+fn client_with[fx: Effects](net: Net, clock: Clock[clock], rand: Rand[rand], endpoint: Str, auth: policy.Policy[fx], options: ClientOptions[fx]) -> Client {
   let cache = new_sync_token_cache()
   let pl = runtime.new_pipeline(MODULE, VERSION, net, clock, rand, runtime.PipelineOptions{per_retry: [QueryNormalizationPolicy{}, auth, SyncTokenPolicy{cache: cache}, AudiencePolicy{configured: configured_audience(options).is_some()}], tracing_namespace: "Microsoft.AppConfig"}, options.client)
   Client{gen: generated.new_client(pl, endpoint), cache: cache}
@@ -486,7 +487,7 @@ pub fn (c: Client[fx]) begin_create_snapshot(snapshot_name: Str, setting_filter:
     return runtime.resume_poller(c.gen.pipeline(), options.resume_token, "CreateSnapshotResponse", decode, traced: true)
   }
   let entity = generated.Snapshot{composition_type: options.composition_type, description: options.description, filters: Some(filters), name: Some(snapshot_name), retention_period: options.retention_period, tags: options.tags}
-  runtime.traced(c.gen.pipeline().tracer, {}, "Client.BeginCreateSnapshot", fn(vs: Map[Str, Str]) -> runtime.Poller[CreateSnapshotResponse, fx] ! azcore.CallErr uses net.dial, clock, rand, fx {
+  runtime.traced(c.gen.pipeline().tracer, {}, "Client.BeginCreateSnapshot", fn(vs: Map[Str, Str]) -> runtime.Poller[CreateSnapshotResponse, fx] ! azcore.CallErr uses net.dial, clock, rand, fx, sync {
     let req = runtime.with_values(c.gen.create_snapshot_request(snapshot_name, entity)?, vs)
     let resp = c.gen.pipeline().send(req) ?? e => return Err(azcore.CallErr.Send(e))
     if resp.status != 201 {

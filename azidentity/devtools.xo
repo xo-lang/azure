@@ -70,7 +70,7 @@ fn extract_azd_error(msg: Str) -> Str {
 /// Go's shellExec: `/bin/sh -c command` in `/bin` (on Windows `cmd.exe /c
 /// command` in `%SYSTEMROOT%`, given as `system_root`), ten seconds unless
 /// a deadline is in force, and Go's error rules.
-pub fn shell_exec(p: Proc, clock: Clock, system_root: Str = "") -> Exec {
+pub fn shell_exec(p: Proc, clock: Clock[clock], system_root: Str = "") -> Exec {
   fn(name: Str, command: Str) -> Bytes ! azcore.AuthErr uses proc, clock {
     let c = match target.os {
       Windows => {
@@ -187,7 +187,7 @@ pub struct AzureCLICredential {
 /// Go's NewAzureCLICredential. `proc` runs the shell; `env` gives the
 /// local time zone (the CLI's `expiresOn` is local time) and, on Windows,
 /// SYSTEMROOT.
-pub fn new_azure_cli_credential(proc: Proc, clock: Clock, env: Env, opts: DevToolOptions = DevToolOptions{}) -> AzureCLICredential ! azcore.AuthErr uses env {
+pub fn new_azure_cli_credential(proc: Proc, clock: Clock[clock], env: Env, opts: DevToolOptions = DevToolOptions{}) -> AzureCLICredential ! azcore.AuthErr uses env {
   for r in opts.subscription.runes() {
     if !(alphanumeric(r) || r == '-' || r == '_' || r == ' ' || r == '.') {
       return Err(plain(AZURE_CLI_NAME, "${AZURE_CLI_NAME}: Subscription ${json.encode_str(opts.subscription)} contains invalid characters. If this is the name of a subscription, use its ID instead"))
@@ -218,7 +218,7 @@ pub fn (c: AzureCLICredential) get_token(o: azcore.TokenRequestOptions) -> azcor
   if o.claims != "" {
     return Err(plain(name, "${name}.GetToken(): Azure CLI requires multifactor authentication or additional claims. Run this command then retry the operation: az login${tenant_arg} --claims-challenge ${base64.encode(o.claims.bytes())}"))
   }
-  let r = c.mu.with(fn(_: ()) -> Bytes ! azcore.AuthErr uses proc, clock { (c.exec)(name, command) })
+  let r = c.mu.with(fn(_: ()) -> Bytes ! azcore.AuthErr uses proc, clock, sync { (c.exec)(name, command) })
   let b = r.map_err(fn(e: azcore.AuthErr) -> azcore.AuthErr { in_chain(e, c.opts.chained) })?
   cli_token(b, c.zone).map_err(fn(e: azcore.AuthErr) -> azcore.AuthErr { in_chain(e, c.opts.chained) })
 }
@@ -260,7 +260,7 @@ pub struct AzureDeveloperCLICredential {
 }
 
 /// Go's NewAzureDeveloperCLICredential (no subscription; it is ignored).
-pub fn new_azure_developer_cli_credential(proc: Proc, clock: Clock, env: Env, opts: DevToolOptions = DevToolOptions{}) -> AzureDeveloperCLICredential ! azcore.AuthErr uses env {
+pub fn new_azure_developer_cli_credential(proc: Proc, clock: Clock[clock], env: Env, opts: DevToolOptions = DevToolOptions{}) -> AzureDeveloperCLICredential ! azcore.AuthErr uses env {
   if opts.tenant_id != "" && !valid_tenant(opts.tenant_id) {
     return Err(azcore.AuthErr{credential: AZD_NAME, msg: "invalid tenantID", text: INVALID_TENANT})
   }
@@ -287,7 +287,7 @@ pub fn (c: AzureDeveloperCLICredential) get_token(o: azcore.TokenRequestOptions)
   if o.claims != "" {
     command = command + " --claims ${base64.encode(o.claims.bytes())}"
   }
-  let r = c.mu.with(fn(_: ()) -> Bytes ! azcore.AuthErr uses proc, clock { (c.exec)(name, command) })
+  let r = c.mu.with(fn(_: ()) -> Bytes ! azcore.AuthErr uses proc, clock, sync { (c.exec)(name, command) })
   let res = match r {
     Ok(b) => azd_token(b)
     Err(e) => Err(e)
@@ -325,7 +325,7 @@ pub struct AzurePowerShellCredential {
 /// Go's NewAzurePowerShellCredential. On Windows the executable is
 /// `pwsh.exe` when PATH has it, else `powershell.exe` (Go looks each call;
 /// this port looks once, with `has_pwsh`).
-pub fn new_azure_powershell_credential(proc: Proc, clock: Clock, env: Env, opts: DevToolOptions = DevToolOptions{}, has_pwsh: Bool = true) -> AzurePowerShellCredential ! azcore.AuthErr uses env {
+pub fn new_azure_powershell_credential(proc: Proc, clock: Clock[clock], env: Env, opts: DevToolOptions = DevToolOptions{}, has_pwsh: Bool = true) -> AzurePowerShellCredential ! azcore.AuthErr uses env {
   if opts.tenant_id != "" && !valid_tenant(opts.tenant_id) {
     return Err(azcore.AuthErr{credential: PWSH_NAME, msg: "invalid tenantID", text: INVALID_TENANT})
   }
@@ -409,7 +409,7 @@ pub fn (c: AzurePowerShellCredential) get_token(o: azcore.TokenRequestOptions) -
     return Err(plain(name, "${name}.GetToken(): Azure PowerShell requires multifactor authentication or additional claims. Run this command then retry the operation: Connect-AzAccount${tenant_arg} -ClaimsChallenge '${base64.encode(o.claims.bytes())}'"))
   }
   let command = "${c.exe} -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand ${utf16le_base64(pwsh_script(resource, tenant))}"
-  let r = c.mu.with(fn(_: ()) -> Bytes ! azcore.AuthErr uses proc, clock { (c.exec)(name, command) })
+  let r = c.mu.with(fn(_: ()) -> Bytes ! azcore.AuthErr uses proc, clock, sync { (c.exec)(name, command) })
   let b = r.map_err(fn(e: azcore.AuthErr) -> azcore.AuthErr { in_chain(e, c.opts.chained) })?
   let v = json.parse_value(b.to_str_lossy()) ?? e => return Err(in_chain(plain(name, json_err_text(e)), c.opts.chained))
   let secs = int_field(v, "ExpiresOn")
