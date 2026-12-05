@@ -103,4 +103,7 @@ Where it differs from Go v1.8.3:
   calls are Go's `AcquireLease` to `RenewLease`, so `break_lease` is
   Go's own name).
 
+A whole program (upload, download, list): the repository's
+[README](../../README.md#using-a-client).
+
 Changes: [CHANGELOG.md](CHANGELOG.md).

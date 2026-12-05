@@ -42,6 +42,44 @@ the modules your program uses; each requires the root:
 Requires Xo 0.45.0 or later. Release notes:
 [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md).
 
+## Using a client
+
+Blob Storage with an account key (`storage/azblob`):
+
+```
+use github.com/xo-lang/azure/storage/azblob
+
+fn main(os: Os) -> () ! Error {
+  let account = os.env.get("AZURE_STORAGE_ACCOUNT") ?? ""
+  let key = os.env.get("AZURE_STORAGE_KEY") ?? ""
+  let cred = azblob.new_shared_key_credential(account, key)?
+  let c = azblob.new_client_with_shared_key_credential(os.net, os.clock, os.rand, "https://${account}.blob.core.windows.net/", cred)
+  c.create_container("notes")?
+  c.upload_buffer("notes", "a.txt", b"hello", content_type: "text/plain")?
+  let d = c.download_buffer("notes", "a.txt")?
+  os.stdio.println(d.body.to_str_lossy())
+  var pages = c.new_list_blobs_flat_pager("notes", prefix: "a")
+  while pages.more() {
+    for b in pages.next_page()?.blobs {
+      os.stdio.println("${b.name} ${b.content_length}")
+    }
+  }
+  Ok(())
+}
+```
+
+Every client takes the program's `Net`, `Clock` and `Rand`, and its
+calls return a typed error (`azcore.CallErr`). `new_client` takes an
+`azidentity` token credential instead of the key, and
+`new_client_with_no_credential` a URL that carries a SAS. For Azurite,
+the service URL is `http://127.0.0.1:10000/devstoreaccount1` with its
+public development account and a `Net` limited to loopback
+(`os.net.only(["127.0.0.1", "localhost"])`)
+(`scripts/integration-azurite.sh`). A token credential is sent over
+plain HTTP only with
+`azblob.ClientOptions{insecure_allow_credential_with_http: true}`. Each module's README lists what it
+ports.
+
 Design: accepted ([docs/decisions](docs/decisions/README.md),
 2026-11-05).
 
