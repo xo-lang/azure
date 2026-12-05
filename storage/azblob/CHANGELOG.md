@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `new_client_from_connection_string` (Go's
+  `azblob.NewClientFromConnectionString`): a `Client` from a storage
+  connection string, Shared Key when it names an account and key, else
+  no credential with the string's SAS. The other clients had one
+  already.
 - The blob listings' Apache Arrow format: `response_format`
   (`STORAGE_RESPONSE_FORMAT_AUTO`, `_XML`, `_ARROW`) and `end_before` on
   `ListBlobsFlatOptions` and `ListBlobsHierarchyOptions`. With Arrow,

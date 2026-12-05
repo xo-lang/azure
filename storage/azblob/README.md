@@ -8,7 +8,8 @@ What it does:
 - `Client`: containers (create, delete, list), whole blob upload and
   download, blob properties and metadata, delete, block staging with a
   commit list and the block list, and the container and blob list
-  pagers. Hand written ahead of the generator; its calls are a
+  pagers, built from a token, a Shared Key, no credential or a
+  connection string. Hand written ahead of the generator; its calls are a
   convenience shape, not yet Go's container, blob and block blob
   clients.
 - Go's clients, beside `Client` (which keeps its shape):
