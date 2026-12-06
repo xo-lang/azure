@@ -7,6 +7,18 @@ its own CHANGELOG. Release notes: [docs/releases](docs/releases).
 
 ## Unreleased
 
+Fix (335 modules, Xo 0.58 and later): every released module that still
+required the root at v0.1.0 gets a patch tag (v0.1.1) requiring v0.1.1,
+whose `runtime/bearer.xo` checks on Xo 0.58 (v0.1.0 fails with XO0701,
+decision 0690's pinned `Clock[clock]`/`Rand[rand]`); modules requiring
+`security/keyvault/internal`, `data/azappconfig/internal/generated` or
+`storage/azblob` now require their v0.1.1. The 307 `resourcemanager/`
+(ARM) clients check clean, but on Xo 0.59.0 `xo build` of an app using
+them can fail now and then with a false XO0701 in `runtime/bearer.xo`
+(an Xo compiler bug, xo task #1614; rebuild, or wait for the Xo patch).
+24 ARM modules that were never released stay untagged.
+
+
 Generator: a Go module of autorest.go's zz_generated_ era writes a
 MarshalJSON for some models only (the row's `json_marshal_models`, from
 Go's code by codegen/gorows); the others encode in Go's struct order,
